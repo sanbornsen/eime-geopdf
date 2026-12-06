@@ -15,7 +15,17 @@ checks every chart against the published runway and VOR coordinates, and zips th
 > be wrong. Always fly from the official charts and your certified avionics, and check NOTAMs and
 > amendments before flight.
 
-## Quick start
+## Download a ready-made pack
+
+Every Monday a GitHub Action checks military.ie for new, amended or withdrawn charts. When anything
+has changed, it rebuilds the pack and publishes it on the
+[**Releases**](https://github.com/sanbornsen/eime-geopdf/releases/latest) page. Download
+`EIME.Casement.Content.Pack.zip` from the latest release. Each release lists which charts changed
+and includes the accuracy report (`report.md`).
+
+Watch the repository (Watch → Custom → Releases) to be notified when a new pack is published.
+
+## Build it yourself
 
 Requires Python 3.10+.
 
@@ -42,7 +52,7 @@ Output, in `build/`:
 3. **Airports → EIME → Procedures**: plates are grouped as Approach, Departure, Taxi and Other.
 4. Open a plate to see your position on it. On the Maps view, open a plate to overlay it.
 
-## Updating after an amendment
+## Updating after an amendment (local build)
 
 ```bash
 python -m eimegeo
@@ -97,9 +107,16 @@ decimal degrees:
 { "2.24-35": [-6.6666667, 53.5] }
 ```
 
+## Automation
+`.github/workflows/weekly-release.yml` runs every Monday at 06:17 UTC. You can also run it by hand
+from the Actions tab (*Run workflow*; tick *force* to rebuild even without chart changes). It compares
+the live chart list with the `index.json` attached to the latest release
+(`python -m eimegeo --check previous/index.json`). It builds and releases only when a chart was
+added, amended, replaced or withdrawn.
+
 ## Notes
-- Charts are downloaded from the official source on each build and are **not** stored in this
-  repository. `cache/` and `build/` are git-ignored.
+- Chart PDFs are not stored in the git history. Local builds download them from the official
+  source (`cache/` and `build/` are git-ignored). The weekly releases attach the built pack.
 - Some Google Drive links on the military.ie page point to the wrong file. The tool uses the direct
   military.ie links and warns if two items download as identical files.
 

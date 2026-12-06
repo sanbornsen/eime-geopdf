@@ -110,3 +110,27 @@ def download(dest, log=print):
     state_file.write_text(json.dumps([asdict(c) for c in charts], indent=1))
     changed = [c.item for c in charts if c.item not in old or old[c.item]["effective"] != c.effective]
     return charts, changed
+
+
+def compare(previous_index, current=None):
+    """Compare the live index with a saved index.json (e.g. from the last release).
+    Charts are matched by AD number; a chart counts as changed if its date or download link changed.
+    Returns a list of human-readable change lines (empty = nothing changed)."""
+    cur = {c.number: c for c in (current or read_index())}
+    try:
+        old = {c["number"]: c for c in json.loads(Path(previous_index).read_text())}
+    except (OSError, ValueError, KeyError):
+        return ["no previous index - first build"]
+    lines = []
+    for n, c in cur.items():
+        o = old.get(n)
+        if o is None:
+            lines.append(f"new: {c.item} {c.description} ({c.effective})")
+        elif o["effective"] != c.effective:
+            lines.append(f"amended: {c.item} {c.description} ({o['effective']} -> {c.effective})")
+        elif o["url"] != c.url:
+            lines.append(f"replaced file: {c.item} {c.description} ({c.effective})")
+    for n, o in old.items():
+        if n not in cur:
+            lines.append(f"withdrawn: {o['item']} {o['description']}")
+    return lines
