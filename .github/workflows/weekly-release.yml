@@ -1,0 +1,101 @@
+name: Weekly chart check and release
+
+# Every Monday: compare the chart list on military.ie with the one used for the latest release.
+# If anything was added, amended, replaced or withdrawn, rebuild the Content Pack and publish a
+# GitHub Release with the zip, the accuracy report and the chart index.
+on:
+  schedule:
+    - cron: "17 6 * * 1"          # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and release even if no chart changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write                 # create releases
+  actions: write                  # keep the scheduled workflow enabled
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+jobs:
+  check-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Get the chart index of the latest release
+        run: |
+          mkdir -p previous
+          gh release download --pattern index.json --dir previous 2>/dev/null \
+            || echo "No previous release with an index.json - this will be the first release."
+
+      - name: Check military.ie for chart changes
+        id: check
+        run: python -m eimegeo --check previous/index.json
+
+      - name: Build the Content Pack
+        id: build
+        if: steps.check.outputs.changed == 'true' || inputs.force
+        run: |
+          set +e
+          python -m eimegeo
+          code=$?
+          set -e
+          # exit code 2 = built, but at least one chart could not be georeferenced safely
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit "$code"; fi
+          echo "partial=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "latest=$(python -c "import json;print(max(c['effective'] for c in json.load(open('build/index.json'))))")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        if: steps.build.outcome == 'success'
+        env:
+          CHANGES: ${{ steps.check.outputs.changes }}
+          PARTIAL: ${{ steps.build.outputs.partial }}
+          LATEST: ${{ steps.build.outputs.latest }}
+        run: |
+          tag="eime-$(date -u +%Y-%m-%d)"
+          if gh release view "$tag" >/dev/null 2>&1; then tag="$tag-${GITHUB_RUN_NUMBER}"; fi
+          {
+            echo "Georeferenced EIME Casement charts for ForeFlight, built from the Irish Air Corps"
+            echo "aeronautical data page. Latest chart effective date: **$LATEST**."
+            echo
+            echo "**For situational awareness only.** Always fly from the official charts and check NOTAMs."
+            echo
+            echo "### Chart changes since the previous release"
+            echo '```'
+            echo "${CHANGES:-manual rebuild, no chart changes}"
+            echo '```'
+            if [ "$PARTIAL" = "true" ]; then
+              echo
+              echo "> **Warning:** at least one chart could not be georeferenced safely and is included as a plain PDF. See the report."
+            fi
+            echo
+            echo "### How to install"
+            echo "Download **EIME.Casement.Content.Pack.zip** below, open it with ForeFlight on your iPad,"
+            echo "then go to Airports → EIME → Procedures."
+            echo
+            sed '1d;/^Latest chart date/d' build/report.md
+          } > notes.md
+          cp "build/EIME Casement Content Pack.zip" EIME.Casement.Content.Pack.zip
+          gh release create "$tag" EIME.Casement.Content.Pack.zip build/report.md build/index.json \
+            --title "EIME charts - $LATEST ($(date -u +%d\ %b\ %Y))" --notes-file notes.md --latest
+
+      - name: Keep the weekly schedule alive
+        # GitHub disables scheduled workflows after 60 days without repository activity.
+        if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/weekly-release.yml/enable" || true

@@ -2,7 +2,9 @@
 
     python -m eimegeo                 # download what changed, georeference, check, pack
     python -m eimegeo --offline       # reuse charts already in the cache folder
+    python -m eimegeo --check OLD     # only compare the live chart list with OLD index.json
 """
+import os
 import argparse
 import json
 import sys
@@ -53,7 +55,18 @@ def main(argv=None):
     ap.add_argument("--offline", action="store_true", help="do not download; use cache/index.json")
     ap.add_argument("--labels", default="labels.json",
                     help="optional manual tick labels per chart number, e.g. {\"2.24-35\": [-6.6667, 53.5]}")
+    ap.add_argument("--check", metavar="INDEX_JSON",
+                    help="only compare the live chart list with a saved index.json and report changes")
     args = ap.parse_args(argv)
+
+    if args.check:
+        changes = fetch.compare(args.check)
+        print("\n".join(changes) if changes else "no chart changes")
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+                fh.write(f"changed={'true' if changes else 'false'}\n")
+                fh.write("changes<<EOF\n" + ("\n".join(changes) or "none") + "\nEOF\n")
+        return 0
 
     cache, out = Path(args.cache), Path(args.out)
     (out / "plates").mkdir(parents=True, exist_ok=True)
@@ -131,6 +144,7 @@ def main(argv=None):
                      f"{r.get('thresholds_on_runway', '')} |")
     lines.append("\nCheck images (red crosses = published BAL DVOR and runway thresholds) are in `checks/`.")
     report.write_text("\n".join(lines) + "\n")
+    (out / "index.json").write_text((cache / "index.json").read_text())
     (out / "report.json").write_text(json.dumps(rows, indent=1))
     print(f"\nDone: {z}\nReport: {report}")
     if failures:
