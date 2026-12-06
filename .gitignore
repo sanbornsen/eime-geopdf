@@ -1,0 +1,16 @@
+# downloaded charts and generated output (not redistributed)
+cache/
+build/
+*.zip
+# local working files from the first manual run
+charts_src/
+geo_all/
+checks/
+tools/
+EIME Casement Content Pack/
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
